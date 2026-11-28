@@ -157,11 +157,13 @@ for index, fixture in enumerate(manifest[:limit], 1):
             before = float(mjd.search(scenario.read_bytes())[1])
             after = float(mjd.search(savepath.read_bytes())[1])
             assert after > before, (before, after)
-            if abort_vessel := fixture.get("vessel"):
-                assert re.search(rf"^{re.escape(abort_vessel)}:", savepath.read_text(errors="replace"), re.M)
             saved = savepath.read_text(errors="replace")
+            if vessel := fixture.get("vessel"):
+                block = re.search(rf"^{re.escape(vessel)}:[^\n]*\n(.*?)^END$", saved, re.M | re.S)
+                assert block, f"Missing {vessel} in quicksave"
+                saved = block[1]
             for state in fixture.get("saved_state", []):
-                assert state in saved, state
+                assert state in saved.splitlines(), state
             shutil.move(savepath, home / "Quicksave.scn")
             quicksave = (after-before)*86400
         close(window)

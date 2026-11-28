@@ -131,7 +131,7 @@ jobs:
 
 
   install:
-    name: Clean install and 25 normal-launcher checks
+    name: Clean install, development flights and 33 normal-launcher checks
     needs: flights
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
@@ -157,13 +157,33 @@ jobs:
           sha256sum -c *.sha256
           tar --zstd -xf *.tar.zst
           useradd --create-home mercury-ci
-          mkdir -p "$RUNNER_TEMP/desktop" "$GITHUB_WORKSPACE/results/launcher"
-          chown mercury-ci "$RUNNER_TEMP/desktop" "$GITHUB_WORKSPACE/results/launcher"
+          mkdir -p "$RUNNER_TEMP/desktop" "$GITHUB_WORKSPACE/results/"{launcher,development}
+          chown mercury-ci "$RUNNER_TEMP/desktop" "$GITHUB_WORKSPACE/results/"{launcher,development}
           runuser -u mercury-ci -- ./project-mercury-*/install.sh "$RUNNER_TEMP/desktop/Mercury"
       - name: Open the six historical launches, Carpenter reconstruction and 18 verified saves
         run: |
           runuser -u mercury-ci -- bash Native/verification/run-session.sh \
             "$RUNNER_TEMP/desktop/Mercury" "$PWD/results/launcher" launcher
+      - name: Fly Little Joe, Beach Abort and Scout and open their original scenarios and checkpoints
+        run: |
+          runuser -u mercury-ci -- python3 -u Native/verification/development-flights.py \
+            "$RUNNER_TEMP/desktop/Mercury" "$PWD/results/development"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mercury-development-flights
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            results/development/results.json
+            results/development/launcher-manifest.json
+            results/development/launcher/
+            results/development/*/replay.csv
+            results/development/*/saved.scn
+            results/development/*/console.log
+            results/development/*/XRSound.log
+            results/development/*/audio-server.txt
+            results/development/*/runtime-provenance.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -690,6 +690,7 @@ void ProjectMercury::clbkPostStep(double simt, double simdt, double mjd)
 		if (currentThrusterLevel == 0.0 && previousThrusterLevel != 0.0)
 		{
 			// Ran dry
+			boosterShutdownTime = simt;
 			char cbuf[256];
 			sprintf(cbuf, "Booster cutoff T+%.1f", simt - launchTime); // debug
 			oapiWriteLog(cbuf);
@@ -717,16 +718,13 @@ void ProjectMercury::clbkPostStep(double simt, double simdt, double mjd)
 		DisableAttitudeThruster(attitudeThrusterErrorNum);
 	}
 
-	// Autopilot-stuff
+	// The Little Joe 2 test calls for escape one second after the last motor burns out.
 	if (autoPilot && VesselStatus == LAUNCH)
 	{
-		if (AutopilotStatus == AUTOLAUNCH)
+		if (boosterShutdownTime > 0.0 && simt >= boosterShutdownTime + 1.0)
 		{
-			// Unguided launch
-		}
-		else if (simt - boosterShutdownTime > 0.5)
-		{
-			separateTowerAction = true;
+			abortConditionsMet = true;
+			oapiWriteLogV("Automatic escape at T+%.2f", simt - launchTime);
 		}
 	}
 	else if (autoPilot && VesselStatus == TOWERSEP)
@@ -1294,7 +1292,7 @@ bool ProjectMercury::clbkDrawHUD(int mode, const HUDPAINTSPEC* hps, oapi::Sketch
 		// Next event
 		if (autoPilot && VesselStatus == LAUNCH)
 		{
-			if (AutopilotStatus == AUTOLAUNCH)
+			if (boosterShutdownTime == 0.0)
 			{
 				sprintf(cbuf, "Awaiting cutoff");
 				skp->Text(secondColumnHUDx * TextX0, yIndex * LineSpacing + TextY0, cbuf, strlen(cbuf));
@@ -1302,7 +1300,7 @@ bool ProjectMercury::clbkDrawHUD(int mode, const HUDPAINTSPEC* hps, oapi::Sketch
 			}
 			else
 			{
-				sprintf(cbuf, "Separate escape tower in %.2f s", 0.5 + boosterShutdownTime - simt);
+				sprintf(cbuf, "Fire escape tower in %.2f s", 1.0 + boosterShutdownTime - simt);
 				skp->Text(secondColumnHUDx * TextX0, yIndex * LineSpacing + TextY0, cbuf, strlen(cbuf));
 				yIndex += 1;
 			}

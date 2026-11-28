@@ -303,6 +303,8 @@ private:
 	bool rightMFDwasOn = false;
 	bool separateFairingAction = false;
 	bool staging1Action = false, staging2Action = false, staging3Action = false;
+	bool dampingPitch = false;
+	double lastDampingRate = 0.0;
 	bool pitchYawEliminated = false;
 	bool sattelitePoweredOn = true;
 

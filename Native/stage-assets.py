@@ -6,6 +6,8 @@ import re
 import shutil
 import sys
 import zipfile
+
+from PIL import Image
 archive, runtime = (Path(p).resolve() for p in sys.argv[1:])
 expected='b35f077878c800ba49e6b4ab40a76544b190a754349166ee1ec7ec86b540cbc8'
 if hashlib.sha256(archive.read_bytes()).hexdigest()!=expected:
@@ -22,6 +24,14 @@ with zipfile.ZipFile(archive) as release:
         destination.unlink(missing_ok=True)
         with release.open(info) as source,destination.open('wb') as target:
             shutil.copyfileobj(source,target)
+# LJ.msh references DDS files, but the original v3.1 ZIP supplies these two as JPEGs.
+textures = runtime/'resources/Textures/ProjectMercury/littlejoe'
+for stem in ('baixxo', 'fin_fron'):
+    destination = textures/(stem + '.dds')
+    destination.unlink(missing_ok=True)
+    with Image.open(textures/(stem + '.jpg')) as original:
+        original.convert('RGBA').save(destination, format='DDS')
+
 earth=runtime/'resources/Config/Earth.cfg'
 s=earth.read_text()
 entry='DIR Earth\\Base\\ProjectMercury CONTEXT MercuryBases'

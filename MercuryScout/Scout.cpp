@@ -205,6 +205,7 @@ void ProjectMercury::clbkSetClassCaps(FILEHANDLE cfg)
 
 void ProjectMercury::clbkPostCreation()
 {
+	SetEmptyMass(EmptyMass());
 	switch (VesselStatus)
 	{
 	case STAGE1:
@@ -1029,6 +1030,16 @@ void ProjectMercury::clbkLoadStateEx(FILEHANDLE scn, void* status)
 		{
 			sscanf_s(cbuf + 7, "%i", &FairingStatus);
 		}
+		else if (!_strnicmp(cbuf, "BATTERY ", 8))
+		{
+			double remaining;
+			if (sscanf_s(cbuf + 8, "%lf", &remaining) == 1 && remaining >= 0.0 && remaining <= BATTERY_TOTAL_CHARGE)
+				batteryLevel = remaining;
+		}
+		else if (!_strnicmp(cbuf, "PAYLOADPOWER ", 13))
+		{
+			sattelitePoweredOn = atoi(cbuf + 13) != 0;
+		}
 		else if (!_strnicmp(cbuf, "MET", 3))
 		{
 			int metTime;
@@ -1062,6 +1073,8 @@ void ProjectMercury::clbkSaveState(FILEHANDLE scn)
 	oapiWriteScenario_int(scn, "STATE", VesselStatus);
 
 	oapiWriteScenario_int(scn, "FAIRING", FairingStatus);
+	oapiWriteScenario_float(scn, "BATTERY", batteryLevel);
+	oapiWriteScenario_int(scn, "PAYLOADPOWER", sattelitePoweredOn);
 
 	if (launchTime != 0.0) // if we have launched using autopilot
 	{
@@ -1285,23 +1298,26 @@ void ProjectMercury::ScoutAutopilot(double met, double simt, double simdt)
 
 			if (abs(pitch - pitchAim) < 0.25 * RAD)
 			{
-				if (currentAngRate.x > 0.01 * RAD)
-				{
-					SetThrusterGroupLevel(THGROUP_ATT_PITCHDOWN, 1.0); // <-
-					SetThrusterGroupLevel(THGROUP_ATT_PITCHUP, 0.0);
-				}
-				else if (currentAngRate.x < -0.01 * RAD)
-				{
-					SetThrusterGroupLevel(THGROUP_ATT_PITCHDOWN, 0.0);
-					SetThrusterGroupLevel(THGROUP_ATT_PITCHUP, 1.0); // <-
-				}
-				else
+				// One simulated RCS pulse can cross zero between two sampled rates.
+				const bool crossedZero = dampingPitch && lastDampingRate * currentAngRate.x <= 0.0;
+				dampingPitch = true;
+				lastDampingRate = currentAngRate.x;
+				if (crossedZero || abs(currentAngRate.x) <= 0.01 * RAD)
 				{
 					SetThrusterGroupLevel(THGROUP_ATT_PITCHDOWN, 0.0);
 					SetThrusterGroupLevel(THGROUP_ATT_PITCHUP, 0.0);
 					SetAngularVel(_V(0, 0, 0));
 					pitchYawEliminated = true;
 				}
+				else
+				{
+					SetThrusterGroupLevel(THGROUP_ATT_PITCHDOWN, currentAngRate.x > 0.0);
+					SetThrusterGroupLevel(THGROUP_ATT_PITCHUP, currentAngRate.x < 0.0);
+				}
+			}
+			else
+			{
+				dampingPitch = false;
 			}
 		}
 		else if (pitchYawEliminated && VesselStatus == STAGE3)
