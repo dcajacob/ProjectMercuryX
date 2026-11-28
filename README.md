@@ -12,3 +12,5 @@ The file and folder layout may seem like a mess, but this is how it works:
 
 Native cross-platform engine integration and Linux OpenGL build instructions:
 [Native/README.md](Native/README.md).
+
+[Install the native Linux OpenGL release and launch the verified saves](Native/RELEASE.md).

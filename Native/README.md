@@ -102,9 +102,10 @@ build and its input, controls and final save. A missing record or changed binary
 requires a fresh run. The launcher check uses the manifest generated in the
 package; set `MERCURY_LAUNCHER_MANIFEST` to select a different one.
 
-The Actions run publishes the measured flight and reload results, cockpit event
-times, binary hashes, launcher results and audio logs in `mercury-flight-evidence`. The workflow also
-runs after a merge and can be started from the Actions tab.
+Actions publishes flight, reload and cockpit results in `mercury-flight-evidence`.
+A separate runner installs the exact archive from `mercury-native-linux-opengl`
+in a fresh directory and records all 25 interactive sessions in
+`mercury-launcher-evidence`. The workflow also runs after a merge.
 
 ## Verification
 
@@ -149,8 +150,8 @@ The generated package has **Mercury - Native Linux Saves** alongside the origina
 **Project Mercury** scenarios. `05 Friendship 7 - before retrosequence` begins at
 MET 4:25:36; the verified replay advances 414 seconds, presses Space at 4:32:30,
 and allows the normal 30-second delay before retrofire. Ctrl-P pauses without
-commanding the spacecraft. Original assets and generated saves stay in the local
-package; the fork contains source, checksums, replay tooling and measured results.
+commanding the spacecraft. The release archive includes the 18 verified saves.
+The installer fetches the original assets and matches them to the pinned checksums.
 
 **Atlas insertion and recovery.** Launch Aurora 7, Sigma 7 or Faith 7 from LC-14
 with **P** at the end of the original countdown. The publisher's three mission
