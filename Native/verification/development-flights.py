@@ -96,6 +96,8 @@ def fly(mission, runtime, output, hashes):
     escape_altitude = None
     pad_mass = cutoff_mass = ignition_mass = pre_escape_speed = None
     near_surface_sink = previous_sample = None
+    previous_boost_sample = previous_acceleration = None
+    largest_acceleration_step = None
     max_q = max_speed = (0.0, 0.0)
     with (case/'evidence/flight-state.csv').open() as stream:
         for row in csv.DictReader(stream):
@@ -121,6 +123,18 @@ def fly(mission, runtime, output, hashes):
                 # Sample the intact stack and the escape article separately. The
                 # staging mass drop identifies the physical separation tick.
                 mass = float(row['mass'])
+                # No staging occurs around T+50. A change of more than 1 g
+                # in one 60 Hz frame detects the former instantaneous step.
+                if 48 <= met <= 52:
+                    speed = float(row['airspeed'])
+                    if previous_boost_sample is not None:
+                        last_time, last_speed = previous_boost_sample
+                        acceleration = (speed - last_speed) / (time - last_time)
+                        if previous_acceleration is not None:
+                            step = abs(acceleration - previous_acceleration)
+                            largest_acceleration_step = max(largest_acceleration_step or 0.0, step)
+                        previous_acceleration = acceleration
+                    previous_boost_sample = time, speed
                 if cutoff <= met < escape + 0.2:
                     if mass > 3000:
                         cutoff_mass = mass
@@ -152,6 +166,9 @@ def fly(mission, runtime, output, hashes):
                 abs(cutoff_mass - 12540 * 0.45359237) < 15 and ignition_mass is not None and
                 abs(ignition_mass - (2386 + 1015 + 18) * 0.45359237) < 5,
                 f'{case}: incorrect pad, cutoff or escape mass: {pad_mass}, {cutoff_mass}, {ignition_mass}')
+        require(largest_acceleration_step is not None and largest_acceleration_step < 9.80665,
+                f'{case}: discontinuous booster acceleration near T+50: {largest_acceleration_step} m/s²')
+        result['largest_acceleration_step_48_52s_mps2'] = largest_acceleration_step
         reference_speed = 5725 * 0.3048
         speed_error = max_speed[0] - reference_speed
         require(abs(max_speed[1] - 60) < 2,

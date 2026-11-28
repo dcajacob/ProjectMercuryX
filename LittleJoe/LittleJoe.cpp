@@ -482,10 +482,19 @@ void ProjectMercury::clbkPreStep(double simt, double simdt, double mjd)
 				// TM X-629, p. 13: the Recruits fired for about 2 s. At the
 				// tabulated mean thrust the first Castor pair runs for ~30 s.
 				recruits = WALLOPS_RECRUIT_IMPULSE / (SINGLERECRUIT_THRUST_SL * 2.0);
-				// The second pair fired from T+23 to T+58. Represent its
-				// final eight seconds by the mean of the remaining impulse.
-				if (simt - launchTime - castorFireTime >= 27.0)
-					secondPair = (WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_THRUST_SL - 27.0) / 8.0;
+				// The two intervals give mean levels. Blend symmetrically across
+				// the web/tail boundary so the transition preserves total impulse.
+				// TM X-561 fig. 4 shows the main decline over about 3.5 seconds.
+				const double webEnd = 27.0, burnout = 35.0, transition = 3.5;
+				const double tailLevel = (WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_THRUST_SL - webEnd) / (burnout - webEnd);
+				const double age = simt - launchTime - castorFireTime;
+				const double blend = (age - webEnd) / transition + 0.5;
+				if (age >= burnout)
+					secondPair = 0.0;
+				else if (blend >= 1.0)
+					secondPair = tailLevel;
+				else if (blend > 0.0)
+					secondPair += blend * (tailLevel - 1.0);
 			}
 			SetThrusterLevel(th_recruit[0], recruits);
 			SetThrusterLevel(th_recruit[1], recruits);
