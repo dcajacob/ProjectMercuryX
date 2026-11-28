@@ -6,6 +6,8 @@ import re
 import shutil
 import sys
 import zipfile
+
+from PIL import Image
 archive, runtime = (Path(p).resolve() for p in sys.argv[1:])
 expected='b35f077878c800ba49e6b4ab40a76544b190a754349166ee1ec7ec86b540cbc8'
 if hashlib.sha256(archive.read_bytes()).hexdigest()!=expected:
@@ -22,12 +24,29 @@ with zipfile.ZipFile(archive) as release:
         destination.unlink(missing_ok=True)
         with release.open(info) as source,destination.open('wb') as target:
             shutil.copyfileobj(source,target)
+# LJ.msh references DDS files, but the original v3.1 ZIP supplies these two as JPEGs.
+textures = runtime/'resources/Textures/ProjectMercury/littlejoe'
+for stem in ('baixxo', 'fin_fron'):
+    destination = textures/(stem + '.dds')
+    destination.unlink(missing_ok=True)
+    with Image.open(textures/(stem + '.jpg')) as original:
+        original.convert('RGBA').save(destination, format='DDS')
+
 earth=runtime/'resources/Config/Earth.cfg'
 s=earth.read_text()
 entry='DIR Earth\\Base\\ProjectMercury CONTEXT MercuryBases'
 if entry not in s:
     s=s.replace('BEGIN_SURFBASE','BEGIN_SURFBASE\n'+entry)
     earth.unlink();earth.write_text(s)
+
+# Select the as-flown sequence for the Wallops scenario. The Cape
+# hypothetical scenario uses the same ship name, capsule and ignition delay.
+wallops = runtime/'resources/Scenarios/Project Mercury/Program development/Little Joe 2.scn'
+data = wallops.read_bytes()
+selector = b'  CASTORFIRETIME 23.0\r\n'
+if data.count(selector) != 1:
+    raise ValueError(f'{wallops}: unexpected launch sequence')
+wallops.write_bytes(data.replace(selector, b'  WALLOPSFLIGHT 1\r\n' + selector))
 
 # These missions specify a recovery coordinate and describe a 32.55-degree
 # launch plane. Give the ascent pilot the inclination independently of recovery.

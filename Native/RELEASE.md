@@ -7,7 +7,7 @@ This x86-64 build includes Orbiter, the Qt launchpad, OpenGL, the XRSound bridge
 CI runs on Ubuntu 26.04 x86-64. On that distribution, install the runtime dependencies if needed.
 
 ```sh
-sudo apt install ca-certificates curl unzip zstd python3 libgl1-mesa-dri libglx-mesa0 libglu1-mesa libegl1 libopengl0 libqt6widgets6 qt6-qpa-plugins libxcb-cursor0 libpulse0
+sudo apt install ca-certificates curl unzip zstd python3 python3-pil libgl1-mesa-dri libglx-mesa0 libglu1-mesa libegl1 libopengl0 libqt6widgets6 qt6-qpa-plugins libxcb-cursor0 libpulse0
 ```
 
 Download the archive and its checksum to the same directory. Choose a new install path on a drive with room for the stock data and temporary downloads.

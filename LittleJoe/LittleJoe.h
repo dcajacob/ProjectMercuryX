@@ -152,6 +152,12 @@ const double SINGLERECRUIT_ISP_SL = 1.52 * SINGLERECRUIT_THRUST_SL / SINGLERECRU
 const double SINGLERECRUIT_THRUST_VAC = 167e3; // picked wikipedia value here
 const double SINGLERECRUIT_ISP_VAC = 1.52 * SINGLERECRUIT_THRUST_VAC / SINGLERECRUIT_FUEL_MASS; // picked wikipedia value here
 
+// Wallops LJ-2: NASA TM X-629, table I (total impulse at sea level, lbf s).
+const double WALLOPS_CASTOR_IMPULSE = 1607000.0 * 4.4482216153;
+const double WALLOPS_RECRUIT_IMPULSE = 60990.0 * 4.4482216153;
+const double WALLOPS_ESCAPE_MET = 59.0;
+const double WALLOPS_TOWER_MET = 69.4;
+
 const double ABORT_MASS_FUEL = 131.77; // For Little Joe it was 290.5 lb (19670022198 page 27)
 const double ABORT_THRUST = 231308; // or 1267, or 231.3 kN, 52000 lb force
 const double ABORT_ISP = 1.1 * ABORT_THRUST / ABORT_MASS_FUEL; // Calculated to give burn time 0.78 sec. But total impulse is 56795 lb s (p. 27 in same doc). Which gives burn time 1.1 sec
@@ -521,6 +527,7 @@ private:
 	bool autoPilot = false;
 	double launchTime = 0.0;
 	bool launchPerformed = false;
+	bool wallopsFlight = false;
 	double castorFireTime = 23.0; // 19670022650 page 14
 	double boosterShutdownTime = 0.0;
 	bool boosterSeparated = false;

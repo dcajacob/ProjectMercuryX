@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check measured trajectories and recovery, rather than only process survival."""
 from pathlib import Path
+from earth_orbit import earth_radius, orbit
 import argparse
 import csv
 import hashlib
@@ -18,18 +19,6 @@ parser.add_argument('--carpenter-only', action='store_true')
 args = parser.parse_args()
 runtime, root, destination = args.runtime, args.root, args.destination
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
-mu=3.986004418e14
-earth_radius=6371010.0
-
-def orbit(row):
-    r=[float(row[k]) for k in ['rx','ry','rz']]
-    v=[float(row[k]) for k in ['vx','vy','vz']]
-    radius=math.sqrt(sum(x*x for x in r));speed2=sum(x*x for x in v)
-    a=1/(2/radius-speed2/mu)
-    h=[r[1]*v[2]-r[2]*v[1],r[2]*v[0]-r[0]*v[2],r[0]*v[1]-r[1]*v[0]]
-    e=math.sqrt(max(0,1-sum(x*x for x in h)/(mu*a)))
-    return {'perigee_km':(a*(1-e)-earth_radius)/1000,'apogee_km':(a*(1+e)-earth_radius)/1000}
-
 def insertion_inclination(case, state):
     # Positions/velocities are ecliptic and Orbiter uses left-handed axes.
     # Column two of the obliquity matrix is Earth's north pole in that frame.
@@ -333,7 +322,7 @@ report={'platform':'native Linux x86-64 OpenGL','wine':False,'test_audio':'priva
         'flight_replays':results,
         'limitations':['Historical accuracy and Windows numerical parity are not yet qualified.',
                        'The Carpenter replay imposes the radar-reconstructed mean attitude during retrofire. Nominal replays use the original scenario coordinates.',
-                       'Little Joe and Scout modules build; their flight sequences are not yet qualified.',
+                       'Little Joe and Scout qualification runs separately on a clean install.',
                        'Windows and macOS add-on builds are not yet tested.']}
 destination.parent.mkdir(parents=True,exist_ok=True)
 destination.write_text(json.dumps(report,indent=2)+'\n')

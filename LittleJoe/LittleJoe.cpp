@@ -150,6 +150,19 @@ void ProjectMercury::clbkPostCreation()
 {
 	CapsuleGenericPostCreation();
 
+	if (wallopsFlight && (VesselStatus == LAUNCH || VesselStatus == TOWERSEP))
+	{
+		// Keep the existing atmospheric scaling. Table I lists the full firing
+		// impulse separately from the impulse during the main (web) burn.
+		const double castorSL = WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_FUEL_MASS;
+		const double recruitSL = WALLOPS_RECRUIT_IMPULSE / SINGLERECRUIT_FUEL_MASS;
+		for (int i = 0; i < 4; ++i)
+		{
+			SetThrusterIsp(th_castor[i], castorSL * SINGLECASTOR_THRUST_VAC / SINGLECASTOR_THRUST_SL, castorSL);
+			SetThrusterIsp(th_recruit[i], recruitSL * SINGLERECRUIT_THRUST_VAC / SINGLERECRUIT_THRUST_SL, recruitSL);
+		}
+	}
+
 	if (VesselStatus == TOWERSEP)
 	{
 		DelMesh(Tower);
@@ -457,18 +470,30 @@ void ProjectMercury::clbkPreStep(double simt, double simdt, double mjd)
 
 		if (launchPerformed)
 		{
-			SetThrusterLevel(th_recruit[0], 1.0);
-			SetThrusterLevel(th_recruit[1], 1.0);
-			SetThrusterLevel(th_recruit[2], 1.0);
-			SetThrusterLevel(th_recruit[3], 1.0);
+			double secondPair = 1.0;
+			double recruits = 1.0;
+			if (wallopsFlight)
+			{
+				// TM X-629, p. 13: the Recruits fired for about 2 s. At the
+				// tabulated mean thrust the first Castor pair runs for ~30 s.
+				recruits = WALLOPS_RECRUIT_IMPULSE / (SINGLERECRUIT_THRUST_SL * 2.0);
+				// The second pair fired from T+23 to T+58. Represent its
+				// final eight seconds by the mean of the remaining impulse.
+				if (simt - launchTime - castorFireTime >= 27.0)
+					secondPair = (WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_THRUST_SL - 27.0) / 8.0;
+			}
+			SetThrusterLevel(th_recruit[0], recruits);
+			SetThrusterLevel(th_recruit[1], recruits);
+			SetThrusterLevel(th_recruit[2], recruits);
+			SetThrusterLevel(th_recruit[3], recruits);
 
 			SetThrusterLevel(th_castor[0], 1.0);
 			SetThrusterLevel(th_castor[2], 1.0);
 
 			if (simt - launchTime > castorFireTime)
 			{
-				SetThrusterLevel(th_castor[1], 1.0);
-				SetThrusterLevel(th_castor[3], 1.0);
+				SetThrusterLevel(th_castor[1], secondPair);
+				SetThrusterLevel(th_castor[3], secondPair);
 			}
 		}
 
@@ -639,9 +664,14 @@ void ProjectMercury::clbkPreStep(double simt, double simdt, double mjd)
 		if (abortMet < 0.0) abortMet = 0.0;
 		double towerSepTime = 0.1855 * abortMet + 7.0;
 
-		if (vesselAcceleration < 0.25 * G && simt - abortTime > towerSepTime) // When aborting from inflight, and acc<0.25g and "maximum altitude sensor runs out" (http://aresinstitute.org/spacepdf/19740076641_1974076641.pdf page 10)
+		// The Wallops test sequencer jettisoned the tower at T+69.4.
+		// Keep the ordinary abort sequence if the pilot escapes early.
+		const bool wallopsTimer = wallopsFlight && autoPilot && abortMet >= WALLOPS_ESCAPE_MET;
+		if (wallopsTimer ? simt - launchTime >= WALLOPS_TOWER_MET :
+			(vesselAcceleration < 0.25 * G && simt - abortTime > towerSepTime))
 		{
 			OffPadAbortSeparate();
+			if (wallopsFlight) oapiWriteLogV("Tower jettison at T+%.2f", simt - launchTime);
 		}
 	}
 
@@ -690,6 +720,7 @@ void ProjectMercury::clbkPostStep(double simt, double simdt, double mjd)
 		if (currentThrusterLevel == 0.0 && previousThrusterLevel != 0.0)
 		{
 			// Ran dry
+			boosterShutdownTime = simt;
 			char cbuf[256];
 			sprintf(cbuf, "Booster cutoff T+%.1f", simt - launchTime); // debug
 			oapiWriteLog(cbuf);
@@ -717,16 +748,14 @@ void ProjectMercury::clbkPostStep(double simt, double simdt, double mjd)
 		DisableAttitudeThruster(attitudeThrusterErrorNum);
 	}
 
-	// Autopilot-stuff
+	// The Wallops test used a launch-clock timer. Other scenarios use burnout.
 	if (autoPilot && VesselStatus == LAUNCH)
 	{
-		if (AutopilotStatus == AUTOLAUNCH)
+		if (wallopsFlight ? (launchPerformed && simt - launchTime >= WALLOPS_ESCAPE_MET) :
+			(boosterShutdownTime > 0.0 && simt >= boosterShutdownTime + 1.0))
 		{
-			// Unguided launch
-		}
-		else if (simt - boosterShutdownTime > 0.5)
-		{
-			separateTowerAction = true;
+			abortConditionsMet = true;
+			oapiWriteLogV("Automatic escape at T+%.2f", simt - launchTime);
 		}
 	}
 	else if (autoPilot && VesselStatus == TOWERSEP)
@@ -1294,7 +1323,7 @@ bool ProjectMercury::clbkDrawHUD(int mode, const HUDPAINTSPEC* hps, oapi::Sketch
 		// Next event
 		if (autoPilot && VesselStatus == LAUNCH)
 		{
-			if (AutopilotStatus == AUTOLAUNCH)
+			if (boosterShutdownTime == 0.0)
 			{
 				sprintf(cbuf, "Awaiting cutoff");
 				skp->Text(secondColumnHUDx * TextX0, yIndex * LineSpacing + TextY0, cbuf, strlen(cbuf));
@@ -1302,7 +1331,7 @@ bool ProjectMercury::clbkDrawHUD(int mode, const HUDPAINTSPEC* hps, oapi::Sketch
 			}
 			else
 			{
-				sprintf(cbuf, "Separate escape tower in %.2f s", 0.5 + boosterShutdownTime - simt);
+				sprintf(cbuf, "Fire escape tower in %.2f s", 1.0 + boosterShutdownTime - simt);
 				skp->Text(secondColumnHUDx * TextX0, yIndex * LineSpacing + TextY0, cbuf, strlen(cbuf));
 				yIndex += 1;
 			}
@@ -1458,6 +1487,10 @@ void ProjectMercury::clbkLoadStateEx(FILEHANDLE scn, void* status)
 		{
 			LoadCapsule(cbuf + 8); // don't send space after "CAPSULE "
 		}
+		else if (!_strnicmp(cbuf, "WALLOPSFLIGHT ", 14))
+		{
+			wallopsFlight = atoi(cbuf + 14) != 0;
+		}
 		else if (!_strnicmp(cbuf, "CASTORFIRETIME", 14))
 		{
 			sscanf_s(cbuf + 14, "%lf", &castorFireTime);
@@ -1554,6 +1587,7 @@ void ProjectMercury::clbkSaveState(FILEHANDLE scn)
 	VESSELVER::clbkSaveState(scn); // write default parameters (orbital elements etc.)
 
 	oapiWriteScenario_int(scn, "STATE", VesselStatus);
+	if (wallopsFlight) oapiWriteScenario_int(scn, "WALLOPSFLIGHT", 1);
 
 	if (configTextureUserEnable) oapiWriteScenario_string(scn, "CAPSULE", configTextureUserName[configTextureUserNum]);
 	else oapiWriteScenario_int(scn, "CAPSULE", CapsuleVersion);

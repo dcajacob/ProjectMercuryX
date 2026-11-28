@@ -103,9 +103,7 @@ requires a fresh run. The launcher check uses the manifest generated in the
 package; set `MERCURY_LAUNCHER_MANIFEST` to select a different one.
 
 Actions publishes flight, reload and cockpit results in `mercury-flight-evidence`.
-A separate runner installs the exact archive from `mercury-native-linux-opengl`
-in a fresh directory and records all 25 interactive sessions in
-`mercury-launcher-evidence`. The workflow also runs after a merge.
+A separate runner installs the archive from `mercury-native-linux-opengl` in a fresh directory. It records 25 crewed-mission launcher sessions in `mercury-launcher-evidence`. The development flights run on the same install and record eight additional launcher sessions in `mercury-development-flights`. The workflow also runs after a merge.
 
 ## Verification
 
@@ -132,7 +130,7 @@ python3 Native/verification/retro-panel.py "$PACKAGE" \
 ```
 
 
-The suite covers **18 flight segments and 25 launcher checks**.
+The crewed suite covers **18 flight segments and 25 launcher checks**.
 
 | Mission | Flight coverage |
 | --- | --- |
@@ -236,7 +234,7 @@ contact, target coordinates, and great-circle miss. The times and historical
 apsides are in [NASA Historical Data Book, table 2-35](https://www.nasa.gov/wp-content/uploads/2023/04/sp-4012v2.pdf).
 
 The replays fly nominal controls. Historical equipment failures, landing-site
-accuracy for other missions, Little Joe/Scout flights, Windows/macOS builds and
+accuracy for other missions, Windows/macOS builds and
 historical numerical parity remain unqualified. The original source's flight-history summary resets
 across reloads; trajectory qualification therefore uses the native telemetry and
 linked save chain rather than treating that summary as a continuous flight log.
@@ -256,3 +254,18 @@ runtime template. It keeps the original Mercury asset documentation, GPL source
 license, asset attribution and separate save/scenario licensing. It refuses to
 overwrite an existing package. `Native/verification/results.json` records the
 initial qualified build; a newly built package receives its own measured report.
+
+
+## Little Joe and Scout development flights
+
+On a staged native runtime, run the development suite with a fresh output directory.
+
+```sh
+python3 Native/verification/development-flights.py "$RUNTIME" "$CHECKS/development"
+```
+
+CI presses **P** at the end of the original countdown for Little Joe 2 at Wallops, the Cape Canaveral Little Joe variant, Beach Abort and Mercury-Scout 1. The capsule flights check tower jettison, drogue, main chute and first contact. The Cape variant checks automatic escape one second after final booster cutoff. The Wallops scenario selects the December 1959 test sequencer. Its average motor levels cover the recorded firing intervals, including the late part of the second pair’s firing. The booster runs out of simulated propellant, the escape timer fires at T+59 s, and Orbiter integrates the capsule in free flight through apogee and recovery.
+
+For Wallops, CI compares peak dynamic pressure and its time, escape time and altitude, peak escape speed, tower-jettison time, and the height and time of apogee. Apogee must fall within 3 km of 85.04 km and within 10 s of T+170. The replay uses the add-on’s ramp and atmosphere. Launch-day winds remain a source of trajectory error. The historical references are [NASA TM X-629, table I and figures 7 and 9](https://ntrs.nasa.gov/citations/19670022650) and the [Project Mercury chronology for December 4, 1959](https://www.nasa.gov/history/SP-4001/p2a.htm).
+
+Scout flies the add-on’s intended tracking-satellite mission. Its historical launch failed. The replay verifies three stage separations, fairing release, final dry mass and orbit insertion against the scenario’s approximate 386 × 685 km orbit. A second flight reloads that exact save, cycles the payload power and measures a complete revolution. The clean-install job opens all four original scenarios and their flight checkpoints through the Qt launcher at 5% private volume. The Actions artifact `mercury-development-flights` contains measured results, replay controls, final saves, runtime hashes and launcher logs.
