@@ -20,6 +20,7 @@
 #include "MercuryOrbiter.h"
 #include "LittleJoe.h"
 #include "../FunctionsForOrbiter2016.h"
+#define MERCURY_LITTLE_JOE
 #include "../MercuryCapsule.h"
 
 

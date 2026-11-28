@@ -1449,7 +1449,19 @@ void ProjectMercury::DeployDrogue(void)
 		//SetMeshVisibleInternal(Drogue, true);
 		DefineDrogueAnimation();
 
-		CreateVariableDragElement(&drogueProgress, 2.365, MERCURY_OFS_DROGUE); // used (factor from main)/(main area)*(drogue area) for factor
+		double *areaFraction = &drogueProgress;
+		double dragArea = 2.365;
+#ifdef MERCURY_LITTLE_JOE
+		if (wallopsFlight)
+		{
+			wallopsDrogueAreaFraction = 0.0;
+			areaFraction = &wallopsDrogueAreaFraction;
+			// TM X-629 p. 16 gives 260 ft/s before main deployment. The
+			// capsule body already supplies about 2.8 m2 of effective drag area.
+			dragArea = 1.0;
+		}
+#endif
+		CreateVariableDragElement(areaFraction, dragArea, MERCURY_OFS_DROGUE);
 		SetRotDrag(MERCURY_ROT_DRAG_DROGUE);
 
 		drogueDeployTime = oapiGetSimTime();
@@ -1475,15 +1487,22 @@ void ProjectMercury::DeployMainChute(void)
 		SetMeshVisibilityMode(Mainchute, MESHVIS_ALWAYS);
 		DefineMainChuteAnimation();
 
-		if (mainChuteSeparated) // we are now deploying reserve chute. Let's keep that fully functional
+		double dragArea = 218.0; // Crewed Mercury canopy calibration.
+		if (!mainChuteSeparated)
 		{
-			CreateVariableDragElement(&mainChuteProgressArea, 218.0, MERCURY_OFS_MAINCHUTE); // calibrated factor (second input) to sink rate 9.144 m/s (30 ft/s) at sea level
-		}
-		else // potentially messed up
-		{
-			CreateVariableDragElement(&mainChuteProgressArea, 218.0 * (1.0 - chuteDestroyFactor), MERCURY_OFS_MAINCHUTE); // calibrated factor (second input) to sink rate 9.144 m/s (30 ft/s) at sea level
+#ifdef MERCURY_LITTLE_JOE
+			if (wallopsFlight)
+			{
+				// The boilerplate descended at 35 ft/s near sea level (TM X-629, p. 16).
+				// Use the landing mass after the onboard fluid has been dumped.
+				const double sinkRate = 35.0 * 0.3048;
+				dragArea = 2.0 * EmptyMass() * 9.80665 / (1.225 * sinkRate * sinkRate);
+			}
+#endif
+			dragArea *= 1.0 - chuteDestroyFactor;
 			mainChuteDeployTime = oapiGetSimTime();
 		}
+		CreateVariableDragElement(&mainChuteProgressArea, dragArea, MERCURY_OFS_MAINCHUTE);
 		SetRotDrag(MERCURY_ROT_DRAG_CHUTE);
 	}
 }
@@ -1586,6 +1605,10 @@ void ProjectMercury::AnimateDrogueChute(double simt, double simdt)
 			{
 				drogueProgress -= animationStep;
 			}
+#ifdef MERCURY_LITTLE_JOE
+			// This mesh animates from one (stowed) to zero (fully inflated).
+			if (wallopsFlight) wallopsDrogueAreaFraction = 1.0 - max(0.0, drogueProgress);
+#endif
 			SetAnimation(DrogueDeployAnim, drogueProgress);
 		}
 		else if (DrogueStatus == REEFED && (simt - drogueReefedTime) > 0.0) // Reefed state. But don't see the point in the time check
@@ -1599,6 +1622,19 @@ void ProjectMercury::AnimateDrogueChute(double simt, double simdt)
 void ProjectMercury::AnimateMainChute(double simt, double simdt)
 {
 	double animationStep = simdt * MAIN_CHUTE_OPERATING_SPEED;
+
+#ifdef MERCURY_LITTLE_JOE
+	// The reported main-chute interval is consistent with prompt inflation at
+	// 10,100 ft. Model that opening separately from the crewed reefing sequence.
+	if (wallopsFlight && !mainChuteSeparated && MainChuteStatus == OPENING)
+	{
+		mainChuteProgress = min(1.0, mainChuteProgress + animationStep);
+		mainChuteProgressArea = mainChuteProgress * mainChuteProgress;
+		if (mainChuteProgress == 1.0) MainChuteStatus = OPENED;
+		SetAnimation(MainChuteDeployAnim, mainChuteProgress);
+		return;
+	}
+#endif
 
 	if (MainChuteStatus == OPENING)
 	{
@@ -2605,8 +2641,18 @@ inline void ProjectMercury::MercuryCapsuleGenericTimestep(double simt, double si
 		DumpFuelRCS();
 	}
 
-	// Deploy drogue
-	if (VesselStatus == REENTRY && GetAtmPressure() > 44700.0 && !drogueDeployed && simt - towerJetTime > 3.0) // below 2.1e4 feet. Chutes deployed no less than 3 sec after towerJett (19630012071 page 269)
+	// Pressure switches in the crewed capsule and the Wallops test article.
+	// TM X-629 p. 18 reports the latter opened at 20,200 and 10,100 ft.
+	double droguePressure = 44700.0;
+	double mainPressure = 69700.0;
+#ifdef MERCURY_LITTLE_JOE
+	if (wallopsFlight)
+	{
+		droguePressure = 46174.0;
+		mainPressure = 69412.0;
+	}
+#endif
+	if (VesselStatus == REENTRY && GetAtmPressure() > droguePressure && !drogueDeployed && simt - towerJetTime > 3.0) // below 2.1e4 feet. Chutes deployed no less than 3 sec after towerJett (19630012071 page 269)
 	{
 		char cbuf[256];
 
@@ -2624,11 +2670,11 @@ inline void ProjectMercury::MercuryCapsuleGenericTimestep(double simt, double si
 		separateDrogueCoverAction = true;
 		DeployDrogue();
 	}
-	else if (VesselStatus == REENTRY && GetAtmPressure() > 69700.0 && drogueDeployed && simt - drogueDeployTime > 2.0)
+	else if (VesselStatus == REENTRY && GetAtmPressure() > mainPressure && drogueDeployed && simt - drogueDeployTime > 2.0)
 	{
 		separateDrogueAction = true;
 	}
-	else if (VesselStatus == REENTRYNODROGUE && GetAtmPressure() > 69700.0 && simt - towerJetTime > 3.0 && !mainChuteDeployed && simt - drogueDeployTime > 2.0) // below 1e4 feet
+	else if (VesselStatus == REENTRYNODROGUE && GetAtmPressure() > mainPressure && simt - towerJetTime > 3.0 && !mainChuteDeployed && simt - drogueDeployTime > 2.0) // below 1e4 feet
 	{
 		char cbuf[256];
 		sprintf(cbuf, "Main deployed at %.2f ft", getAlt / 0.3048);

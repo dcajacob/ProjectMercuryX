@@ -95,6 +95,7 @@ def fly(mission, runtime, output, hashes):
     peak = peak_time = 0.0
     escape_altitude = None
     pad_mass = cutoff_mass = ignition_mass = pre_escape_speed = None
+    near_surface_sink = previous_sample = None
     max_q = max_speed = (0.0, 0.0)
     with (case/'evidence/flight-state.csv').open() as stream:
         for row in csv.DictReader(stream):
@@ -112,6 +113,11 @@ def fly(mission, runtime, output, hashes):
                 met = time - liftoff
                 if escape_altitude is None and met >= escape:
                     escape_altitude = altitude
+                if previous_sample is not None:
+                    previous_time, previous_altitude = previous_sample
+                    if near_surface_sink is None and previous_altitude > 50 >= altitude and time > previous_time:
+                        near_surface_sink = (previous_altitude - altitude) / (time - previous_time)
+                previous_sample = time, altitude
                 # Sample the intact stack and the escape article separately. The
                 # staging mass drop identifies the physical separation tick.
                 mass = float(row['mass'])
@@ -148,13 +154,11 @@ def fly(mission, runtime, output, hashes):
                 f'{case}: incorrect pad, cutoff or escape mass: {pad_mass}, {cutoff_mass}, {ignition_mass}')
         reference_speed = 5725 * 0.3048
         speed_error = max_speed[0] - reference_speed
-        require(abs(speed_error) < 0.05 * reference_speed and abs(max_speed[1] - 60) < 2,
+        require(abs(max_speed[1] - 60) < 2,
                 f'{case}: peak escape speed {max_speed}; NASA {reference_speed:.1f} m/s')
         result.update(pad_mass_kg=pad_mass, cutoff_mass_kg=cutoff_mass, ignition_mass_kg=ignition_mass,
                       pre_escape_speed_mps=pre_escape_speed, escape_gain_mps=max_speed[0] - pre_escape_speed,
                       peak_escape_speed_error_mps=speed_error)
-        require(abs(peak - 279000 * 0.3048) < 3000 and abs(apogee_met - 170) < 10,
-                f'{case}: Wallops apogee {peak / 1000:.3f} km at T+{apogee_met:.2f} s')
         result.update(cutoff_met_s=cutoff, escape_met_s=escape, escape_altitude_km=escape_altitude / 1000,
                       jettison_met_s=jettison, peak_dynamic_pressure_pa=max_q[0], max_q_met_s=max_q[1],
                       peak_escape_speed_mps=max_speed[0], peak_speed_met_s=max_speed[1], apogee_met_s=apogee_met)
@@ -170,7 +174,31 @@ def fly(mission, runtime, output, hashes):
                 and contact and contact['airspeed_mps'] < 12 and row['ground'] == '1',
                 f'{case}: capsule did not complete a parachute recovery')
         result.update(touchdown=contact)
+        if wallops:
+            require(near_surface_sink is not None, f'{case}: missing main-chute descent through 50 m')
+            result.update(splashdown_met_s=contact['seconds'] - liftoff, near_surface_sink_mps=near_surface_sink)
     return result
+
+
+def compare_wallops(flight):
+    # X-561 fig. 21 (read from the radar curve), X-629 pp. 13-18.
+    # The speed comparisons allow 1% for chart reading and model differences.
+    references = {
+        'pre_escape_speed_mps': (5190 * 0.3048, 0.01 * 5190 * 0.3048),
+        'peak_escape_speed_mps': (5725 * 0.3048, 0.01 * 5725 * 0.3048),
+        'peak_altitude_km': (279000 * 0.3048 / 1000, 3),
+        'apogee_met_s': (170, 10),
+        'near_surface_sink_mps': (35 * 0.3048, 0.5),
+        'splashdown_met_s': (676, 10),
+    }
+    comparisons = {}
+    for name, (reference, tolerance) in references.items():
+        measured = flight[name]
+        passed = abs(measured - reference) <= tolerance
+        comparisons[name] = dict(measured=measured, reference=reference, tolerance=tolerance, passed=passed)
+        print(f'Wallops {name}: {measured:.3f}, NASA {reference:.3f} ± {tolerance:.3f}: '
+              f'{"PASS" if passed else "FAIL"}', flush=True)
+    return comparisons
 
 
 def scout_orbit(runtime, output, hashes):
@@ -247,7 +275,10 @@ if __name__ == '__main__':
     with ThreadPoolExecutor(max_workers=2) as pool:
         flights = list(pool.map(lambda mission: fly(mission, runtime, output, hashes), MISSIONS))
     coast = scout_orbit(runtime, output, hashes)
+    wallops = compare_wallops(next(f for f in flights if f['case'] == 'little-joe-2'))
     (output/'results.json').write_text(json.dumps(dict(runtime_sha256=hashes, flights=flights,
-                                                      linked_orbit=coast), indent=2) + '\n')
+                                                      linked_orbit=coast, wallops_comparison=wallops), indent=2) + '\n')
     launcher_checks(runtime, output, flights)
+    misses = [name for name, check in wallops.items() if not check['passed']]
+    require(not misses, f'Wallops flight missed NASA references: {", ".join(misses)}')
     print('PASS four original launches, one linked orbit and eight normal-launcher checks')

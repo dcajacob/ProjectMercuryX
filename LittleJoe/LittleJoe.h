@@ -533,6 +533,7 @@ private:
 	double launchTime = 0.0;
 	bool launchPerformed = false;
 	bool wallopsFlight = false;
+	double wallopsDrogueAreaFraction = 0.0;
 	double castorFireTime = 23.0; // 19670022650 page 14
 	double boosterShutdownTime = 0.0;
 	bool boosterSeparated = false;
