@@ -155,6 +155,11 @@ const double SINGLERECRUIT_ISP_VAC = 1.52 * SINGLERECRUIT_THRUST_VAC / SINGLEREC
 // Wallops LJ-2: NASA TM X-629, table I (total impulse at sea level, lbf s).
 const double WALLOPS_CASTOR_IMPULSE = 1607000.0 * 4.4482216153;
 const double WALLOPS_RECRUIT_IMPULSE = 60990.0 * 4.4482216153;
+// TM X-629 p. 4, boilerplate spacecraft and upper clamp. Table II of
+// TM X-561 lists the stack weights at liftoff and booster burnout for flight 3.
+const double WALLOPS_CAPSULE_MASS = 2386.0 * 0.45359237;
+const double WALLOPS_CLAMP_MASS = 18.0 * 0.45359237;
+const double WALLOPS_CASTOR_FUEL = (43554.0 - 12540.0) * 0.45359237 / 4.0 - SINGLERECRUIT_FUEL_MASS;
 const double WALLOPS_ESCAPE_MET = 59.0;
 const double WALLOPS_TOWER_MET = 69.4;
 

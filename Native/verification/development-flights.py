@@ -94,6 +94,7 @@ def fly(mission, runtime, output, hashes):
     liftoff = contact = None
     peak = peak_time = 0.0
     escape_altitude = None
+    pad_mass = cutoff_mass = ignition_mass = pre_escape_speed = None
     max_q = max_speed = (0.0, 0.0)
     with (case/'evidence/flight-state.csv').open() as stream:
         for row in csv.DictReader(stream):
@@ -103,14 +104,26 @@ def fly(mission, runtime, output, hashes):
             require(math.isfinite(altitude), f'{case}: nonfinite altitude at {time}')
             if altitude > peak:
                 peak, peak_time = altitude, time
+            if wallops and pad_mass is None:
+                pad_mass = float(row['mass'])
             if liftoff is None and row['ground'] == '0':
                 liftoff = time
             if wallops and liftoff is not None:
                 met = time - liftoff
                 if escape_altitude is None and met >= escape:
                     escape_altitude = altitude
+                # Sample the intact stack and the escape article separately. The
+                # staging mass drop identifies the physical separation tick.
+                mass = float(row['mass'])
+                if cutoff <= met < escape + 0.2:
+                    if mass > 3000:
+                        cutoff_mass = mass
+                        pre_escape_speed = float(row['airspeed'])
+                    elif ignition_mass is None:
+                        ignition_mass = mass
                 if met <= 75.0:
                     max_q = max(max_q, (float(row['dynamic_pressure']), met))
+                if ignition_mass is not None and met <= escape + 2.0:
                     max_speed = max(max_speed, (float(row['airspeed']), met))
             if liftoff is not None and contact is None and row['ground'] == '1':
                 contact = dict(seconds=time, airspeed_mps=float(row['airspeed']))
@@ -127,8 +140,19 @@ def fly(mission, runtime, output, hashes):
                 f'{case}: escape altitude {escape_altitude} m')
         require(abs(max_q[0] - 2980 * 47.88026) < 15000 and abs(max_q[1] - 31) < 2,
                 f'{case}: peak ascent dynamic pressure {max_q}')
-        require(abs(max_speed[0] - 5725 * 0.3048) < 150 and abs(max_speed[1] - 60) < 2,
-                f'{case}: peak escape speed {max_speed}')
+        # X-561 table II (flight 3) and X-629 p. 4. At the first separated
+        # sample the escape motor may already have consumed one tick of fuel.
+        require(abs(pad_mass - 43554 * 0.45359237) < 20 and cutoff_mass is not None and
+                abs(cutoff_mass - 12540 * 0.45359237) < 15 and ignition_mass is not None and
+                abs(ignition_mass - (2386 + 1015 + 18) * 0.45359237) < 5,
+                f'{case}: incorrect pad, cutoff or escape mass: {pad_mass}, {cutoff_mass}, {ignition_mass}')
+        reference_speed = 5725 * 0.3048
+        speed_error = max_speed[0] - reference_speed
+        require(abs(speed_error) < 0.05 * reference_speed and abs(max_speed[1] - 60) < 2,
+                f'{case}: peak escape speed {max_speed}; NASA {reference_speed:.1f} m/s')
+        result.update(pad_mass_kg=pad_mass, cutoff_mass_kg=cutoff_mass, ignition_mass_kg=ignition_mass,
+                      pre_escape_speed_mps=pre_escape_speed, escape_gain_mps=max_speed[0] - pre_escape_speed,
+                      peak_escape_speed_error_mps=speed_error)
         require(abs(peak - 279000 * 0.3048) < 3000 and abs(apogee_met - 170) < 10,
                 f'{case}: Wallops apogee {peak / 1000:.3f} km at T+{apogee_met:.2f} s')
         result.update(cutoff_met_s=cutoff, escape_met_s=escape, escape_altitude_km=escape_altitude / 1000,

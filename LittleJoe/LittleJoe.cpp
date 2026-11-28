@@ -154,10 +154,13 @@ void ProjectMercury::clbkPostCreation()
 	{
 		// Keep the existing atmospheric scaling. Table I lists the full firing
 		// impulse separately from the impulse during the main (web) burn.
-		const double castorSL = WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_FUEL_MASS;
+		const double castorSL = WALLOPS_CASTOR_IMPULSE / WALLOPS_CASTOR_FUEL;
 		const double recruitSL = WALLOPS_RECRUIT_IMPULSE / SINGLERECRUIT_FUEL_MASS;
 		for (int i = 0; i < 4; ++i)
 		{
+			const double fill = GetPropellantMass(castor_propellant[i]) / GetPropellantMaxMass(castor_propellant[i]);
+			SetPropellantMaxMass(castor_propellant[i], WALLOPS_CASTOR_FUEL);
+			SetPropellantMass(castor_propellant[i], fill * WALLOPS_CASTOR_FUEL);
 			SetThrusterIsp(th_castor[i], castorSL * SINGLECASTOR_THRUST_VAC / SINGLECASTOR_THRUST_SL, castorSL);
 			SetThrusterIsp(th_recruit[i], recruitSL * SINGLERECRUIT_THRUST_VAC / SINGLERECRUIT_THRUST_SL, recruitSL);
 		}
@@ -395,6 +398,7 @@ void ProjectMercury::clbkPostCreation()
 		boosterSeparated = true;
 		towerJettisoned = true;
 	}
+	if (wallopsFlight) SetEmptyMass(EmptyMass());
 }
 
 void ProjectMercury::clbkPreStep(double simt, double simdt, double mjd)
@@ -1725,6 +1729,14 @@ double ProjectMercury::EmptyMass(void)
 	else // LAUNCH
 		mass = MERCURY_MASS + LITTLEJOE_TOT_DRY_MASS + ABORT_MASS;
 
+	if (wallopsFlight)
+	{
+		// The reported boilerplate weight already includes its onboard load.
+		// Orbiter accounts for the two capsule tanks separately from dry mass.
+		mass += WALLOPS_CAPSULE_MASS - CAPSULE_MASS - MERCURY_FUEL_MASS_AUTO - MERCURY_FUEL_MASS_MAN;
+		if (VesselStatus == LAUNCH || VesselStatus == ABORT || VesselStatus == ABORTNORETRO)
+			mass += WALLOPS_CLAMP_MASS;
+	}
 	return mass;
 }
 
