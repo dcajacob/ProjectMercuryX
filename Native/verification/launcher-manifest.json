@@ -28,7 +28,7 @@
   },
   {
     "scenario": "resources/Scenarios/Project Mercury/Historical launch scenarios/4. Launch of Aurora 7.scn",
-    "scenario_sha256": "a691563d180bedafe5c75e9ac15eb1c8b306562ce5d1db9a0acb12e4069365b1",
+    "scenario_sha256": "4692e173d1b2cd12cf4e08616c8830193413c399c963dd5bd654928bccee6b0f",
     "module": [
       "ProjectMercury/ProjectMercuryAtlas.so",
       "ProjectMercury/Mercury_LC14.so"
@@ -52,6 +52,19 @@
       "ProjectMercury/Mercury_LC14.so"
     ],
     "interactive": true
+  },
+  {
+    "scenario": "resources/Scenarios/Project Mercury/Reconstructions/Aurora 7 - Carpenter retrofire.scn",
+    "scenario_sha256": "89427d52592b76d398dae83e4853191b4d3c5b57b3568c2ab11067ec4140dc37",
+    "module": [
+      "ProjectMercury/ProjectMercuryAtlas.so",
+      "ProjectMercury/Mercury_LC14.so"
+    ],
+    "interactive": true,
+    "vessel": "MA-7",
+    "saved_state": [
+      "  CARPENTERRETRO 1"
+    ]
   },
   {
     "scenario": "resources/Scenarios/Mercury - Native Linux Saves/01 Freedom 7 - ascent.scn",

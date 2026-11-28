@@ -13,9 +13,11 @@ package=args.package.resolve()
 repo=Path(__file__).resolve().parent.parent
 if package.exists():raise SystemExit('Package already exists')
 
-def stage_package(package, report_file):
+def stage_package(package, report_file, carpenter_file):
     report = json.loads(report_file.read_text())
+    carpenter = json.loads(carpenter_file.read_text())
     hashes = report['runtime_sha256']
+    check_runtime(hashes, carpenter['runtime_sha256'], 'Carpenter reconstruction')
     def copy_runtime_file(source, destination):
         # Keep the qualified build independent from subsequent in-place rebuilds.
         if Path(source).relative_to(runtime).as_posix() in hashes:
@@ -49,18 +51,30 @@ def stage_package(package, report_file):
         for offset, (phase, label) in enumerate([('coast','before retrosequence'), ('retro-entry','splashdown')]):
             number = 10 + 2 * index + offset
             cases.append((f'{mission}-{phase}', f'{number} {title} - {label}.scn', 'ProjectMercuryAtlas', 'Mercury_LC14'))
-    verified_saves = {row['case']: row['save_sha256'] for row in report['flight_replays']}
-    manifest=json.loads((repo/'Native/verification/launcher-manifest.json').read_text())[:6]
+    for number, (phase, label) in enumerate([('launch', 'Earth orbit'), ('coast', 'before retrosequence'),
+                                            ('retro-entry', 'splashdown')], start=16):
+        cases.append((f'carpenter-{phase}', f'{number} Aurora 7 - Carpenter - {label}.scn', 'ProjectMercuryAtlas', 'Mercury_LC14'))
+    verified_saves = {row['case']: row['save_sha256'] for results in (report, carpenter)
+                      for row in results['flight_replays']}
+    if set(verified_saves) != {case for case, *_ in cases}:
+        raise ValueError('Packaged saves differ from the qualified flights')
+    fixtures = json.loads((repo/'Native/verification/launcher-manifest.json').read_text())
+    manifest = [row for row in fixtures if row['scenario'].startswith('resources/Scenarios/Project Mercury/')]
     for case,name,module,pad in cases:
         f=verified/name;shutil.copy2(replays/case/'saved.scn',f)
         digest = hashlib.sha256(f.read_bytes()).hexdigest()
         if digest != verified_saves[case]:
             raise ValueError(f'{case}: save changed since verification')
-        manifest.append({'scenario':str(f.relative_to(package)),'scenario_sha256':digest,'module':[f'ProjectMercury/{module}.so',f'ProjectMercury/{pad}.so'],'interactive':True})
+        fixture = {'scenario': str(f.relative_to(package)), 'scenario_sha256': digest,
+                   'module': [f'ProjectMercury/{module}.so', f'ProjectMercury/{pad}.so'], 'interactive': True}
+        if case.startswith('carpenter-'):
+            fixture.update(vessel='MA-7', saved_state=['  CARPENTERRETRO 1'])
+        manifest.append(fixture)
 
     q=package/'qualification';q.mkdir()
     (q/'launcher-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     shutil.copy2(report_file, q/'results.json')
+    shutil.copy2(carpenter_file, q/'carpenter-results.json')
     shutil.copy2(repo/'Native/README.md',package/'README-MERCURY.md')
     for f in ['thruster-removal.patch','initial-vessels.patch','prepare-engine.py']:
         shutil.copy2(repo/'Native'/f,q/f)
@@ -82,7 +96,10 @@ with tempfile.TemporaryDirectory(dir=package.parent, prefix='.mercury-package-')
     report_file = workspace/'results.json'
     subprocess.run([sys.executable, str(repo/'Native/verification/verify-flights.py'),
                     str(runtime), str(replays), str(report_file)], check=True)
+    carpenter_file = workspace/'carpenter-results.json'
+    subprocess.run([sys.executable, str(repo/'Native/verification/verify-flights.py'),
+                    str(runtime), str(replays), str(carpenter_file), '--carpenter-only'], check=True)
     staged = workspace/'package'
-    stage_package(staged, report_file)
+    stage_package(staged, report_file, carpenter_file)
     staged.rename(package)
 print(package)
