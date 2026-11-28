@@ -86,7 +86,7 @@ the matching SDK, OpenGL client, launcher, XRSound bridge and all 15 vessel modu
 The flight job downloads the original Mercury distribution from the publisher,
 checks its SHA-256, and flies the 18 flight segments described below. The cockpit checks
 use the Friendship 7 pre-retro save produced by that run. The launcher opens the
-six original missions and all 15 generated saves. Every session runs under Xvfb
+six original missions, the Carpenter reconstruction and all 18 generated saves. Every session runs under Xvfb
 and Mesa software OpenGL with its own PulseAudio null sink verified at 5%.
 
 The reload checks follow each Atlas recovery target from the original Aurora 7,
@@ -113,7 +113,7 @@ runs after a merge and can be started from the Actions tab.
 telemetry, renderer evidence and XRSound log. It uses an isolated PulseAudio null
 sink at 5% and an Xvfb X11 display. It never changes the desktop volume.
 Required tools: Python 3, Xvfb, xauth, xwininfo, libX11, libXtst, PulseAudio and
-pactl, plus Pillow for screenshots. With the generated package manifest, `launcher` mode checks all six historical launch scenarios and 15 verified saves through
+pactl, plus Pillow for screenshots. With the generated package manifest, `launcher` mode checks all six historical launch scenarios, the Carpenter reconstruction and 18 verified saves through
 the normal GUI, verifies native modules, resizes, resumes, quicksaves and exits.
 
 Each package contains its measured results in `qualification/results.json`. The same
@@ -131,7 +131,7 @@ python3 Native/verification/retro-panel.py "$PACKAGE" \
 ```
 
 
-The suite covers **18 flight segments and 21 launcher checks**.
+The suite covers **18 flight segments and 25 launcher checks**.
 
 | Mission | Flight coverage |
 | --- | --- |

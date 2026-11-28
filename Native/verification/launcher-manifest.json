@@ -54,6 +54,19 @@
     "interactive": true
   },
   {
+    "scenario": "resources/Scenarios/Project Mercury/Reconstructions/Aurora 7 - Carpenter retrofire.scn",
+    "scenario_sha256": "89427d52592b76d398dae83e4853191b4d3c5b57b3568c2ab11067ec4140dc37",
+    "module": [
+      "ProjectMercury/ProjectMercuryAtlas.so",
+      "ProjectMercury/Mercury_LC14.so"
+    ],
+    "interactive": true,
+    "vessel": "MA-7",
+    "saved_state": [
+      "  CARPENTERRETRO 1"
+    ]
+  },
+  {
     "scenario": "resources/Scenarios/Mercury - Native Linux Saves/01 Freedom 7 - ascent.scn",
     "scenario_sha256": "78a2fb5846050c5d48032621a4c957f47c758c1a1d0e56c186ce3331994e89e0",
     "module": [

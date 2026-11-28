@@ -57,7 +57,7 @@ jobs:
           if-no-files-found: error
 
   flights:
-    name: Mercury flight replays, cockpit retrosequence and launcher
+    name: Mercury flight replays and cockpit retrosequence
     needs: build
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
@@ -91,6 +91,7 @@ jobs:
           runuser -u mercury-ci -- python3 Native/verification/run-suite.py "$runtime" "$PWD/results/flights"
           runuser -u mercury-ci -- python3 Native/package-runtime.py "$runtime" "$PWD/results/flights" "$RUNNER_TEMP/mercury/package"
           cp "$RUNNER_TEMP/mercury/package/qualification/results.json" results/flight-results.json
+          cp "$RUNNER_TEMP/mercury/package/qualification/carpenter-results.json" results/carpenter-results.json
       - name: Reload recovery targets and an armed retrosequence
         run: |
           runuser -u mercury-ci -- python3 Native/verification/reload-state.py "$RUNNER_TEMP/mercury/runtime" \
@@ -100,14 +101,15 @@ jobs:
           set -o pipefail
           runuser -u mercury-ci -- python3 Native/verification/retro-panel.py "$RUNNER_TEMP/mercury/runtime" \
             "$PWD/results/flights/friendship7-three-orbits/saved.scn" "$PWD/results/retro-panel" | tee results/retro-panel.log
-      - name: Launch six original scenarios and fifteen generated saves
-        run: |
-          package="$RUNNER_TEMP/mercury/package"
-          runuser -u mercury-ci -- bash Native/verification/run-session.sh "$package" "$PWD/results/launcher" launcher
-      - name: Check Carpenter's first ocean contact against NASA's landing position (50 km)
-        run: |
-          runuser -u mercury-ci -- python3 Native/verification/verify-flights.py "$RUNNER_TEMP/mercury/runtime" \
-            "$PWD/results/flights" "$PWD/results/carpenter-results.json" --carpenter-only
+      - name: Assemble the native release with the verified checkpoints
+        run: bash Native/ci/package-release.sh "$RUNNER_TEMP/mercury/package" release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mercury-native-linux-opengl
+          path: release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -120,11 +122,52 @@ jobs:
             results/reload-state/results.json
             results/**/runtime-provenance.json
             results/retro-panel.log
-            results/launcher/*.json
             results/**/audio-server.txt
             results/**/console.log
             results/**/XRSound.log
-            results/**/launcher.log
             results/**/orbiter-session.log
             results/**/native-window.json
             results/**/replay.csv
+
+
+  install:
+    name: Clean install and 25 normal-launcher checks
+    needs: flights
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      - name: Install software OpenGL, virtual desktop and audio
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates curl unzip zstd python3 python3-pil libgl1-mesa-dri \
+            libglx-mesa0 libglu1-mesa libegl1 libopengl0 libqt6widgets6 qt6-qpa-plugins \
+            libxcb-cursor0 libxtst6 fonts-dejavu-core xvfb xauth x11-utils pulseaudio pulseaudio-utils
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: mercury-native-linux-opengl
+          path: release
+      - name: Install the downloadable package as a desktop user
+        run: |
+          cd release
+          sha256sum -c *.sha256
+          tar --zstd -xf *.tar.zst
+          useradd --create-home mercury-ci
+          mkdir -p "$RUNNER_TEMP/desktop" "$GITHUB_WORKSPACE/results/launcher"
+          chown mercury-ci "$RUNNER_TEMP/desktop" "$GITHUB_WORKSPACE/results/launcher"
+          runuser -u mercury-ci -- ./project-mercury-*/install.sh "$RUNNER_TEMP/desktop/Mercury"
+      - name: Open the six historical launches, Carpenter reconstruction and 18 verified saves
+        run: |
+          runuser -u mercury-ci -- bash Native/verification/run-session.sh \
+            "$RUNNER_TEMP/desktop/Mercury" "$PWD/results/launcher" launcher
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mercury-launcher-evidence
+          path: results/launcher/
+          if-no-files-found: warn
+          retention-days: 14
