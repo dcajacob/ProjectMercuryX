@@ -485,13 +485,11 @@ void ProjectMercury::clbkPreStep(double simt, double simdt, double mjd)
 				// The two intervals give mean levels. Blend symmetrically across
 				// the web/tail boundary so the transition preserves total impulse.
 				// TM X-561 fig. 4 shows the main decline over about 3.5 seconds.
-				const double webEnd = 27.0, burnout = 35.0, transition = 3.5;
-				const double tailLevel = (WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_THRUST_SL - webEnd) / (burnout - webEnd);
+				const double webEnd = 27.0, tailDuration = 8.0, transition = 3.5;
+				const double tailLevel = (WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_THRUST_SL - webEnd) / tailDuration;
 				const double age = simt - launchTime - castorFireTime;
 				const double blend = (age - webEnd) / transition + 0.5;
-				if (age >= burnout)
-					secondPair = 0.0;
-				else if (blend >= 1.0)
+				if (blend >= 1.0)
 					secondPair = tailLevel;
 				else if (blend > 0.0)
 					secondPair += blend * (tailLevel - 1.0);
