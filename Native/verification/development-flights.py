@@ -30,8 +30,8 @@ class Mission:
 
 
 MISSIONS = (
-    Mission('little-joe-2', 'Program development/Little Joe 2', '042c2bf60759672c6c65706c15d303da27eebfacc57d3c4c4ae98ae1c47035e2',
-            'Little Joe 2', 'ProjectMercuryLittleJoe', 710, 4),
+    Mission('little-joe-2', 'Program development/Little Joe 2', '0d3a5b406fce7465904e8af733ae198b8d064e69e2a289e1c79c4e201f6b016e',
+            'Little Joe 2', 'ProjectMercuryLittleJoe', 850, 4),
     Mission('mercury-scout-1', 'Program development/Mercury-Scout 1', '56f0716a5c2b38dbe6d903fad3cd25e45df74d341a273f282a1327a80f3e3677',
             'MS-1', 'ProjectMercuryScout', 750, 3),
     Mission('little-joe-mini', 'Hypothetical missions/From coast to coast mini edition', 'e902b8f2b2df3bec6fea0cc23cdf730bb93e0bd22e95b2a5c0b2ebbffe2f84ff',
@@ -70,6 +70,7 @@ def fly(mission, runtime, output, hashes):
     require(int(fields['STATE']) == mission.final_state, f'{case}: incorrect final vessel state')
     log = (case/'console.log').read_text()
     events = ['Attached!', 'Released!']
+    wallops = mission.case == 'little-joe-2'
     scout = mission.ship == 'MS-1'
     if scout:
         events += [f'Creating Scout stage nr. {i}' for i in (1, 2, 3)]
@@ -78,21 +79,39 @@ def fly(mission, runtime, output, hashes):
             events += ['Booster cutoff T+', 'Automatic escape at T+']
             cutoff, escape = [float(re.search(prefix + r'([\d.]+)', log)[1]) for prefix in
                               (r'Booster cutoff T\+', r'Automatic escape at T\+')]
-            require(abs((escape - cutoff) - 1.0) < 0.08, f'{case}: escape was not one second after cutoff')
-        events += ['Firing tower jett', 'Drogue deployed', 'Main deployed', 'sep main on contact']
+            if wallops:
+                events.extend(['Firing tower jett', 'Tower jettison at T+'])
+                jettison = float(re.search(r'Tower jettison at T\+([\d.]+)', log)[1])
+                require(abs(cutoff - 58) < 0.3 and abs(escape - 58.98) < 0.15 and
+                        abs(jettison - 69.4) < 0.15, f'{case}: incorrect Wallops event times: {cutoff}, {escape}, {jettison}')
+            else:
+                require(abs((escape - cutoff) - 1.0) < 0.08, f'{case}: escape was not one second after cutoff')
+        if not wallops:
+            events.append('Firing tower jett')
+        events += ['Drogue deployed', 'Main deployed', 'sep main on contact']
     events_in_order(log, events)
 
     liftoff = contact = None
-    peak = 0.0
+    peak = peak_time = 0.0
+    escape_altitude = None
+    max_q = max_speed = (0.0, 0.0)
     with (case/'evidence/flight-state.csv').open() as stream:
         for row in csv.DictReader(stream):
             require(row['object'] == mission.ship, f'{case}: incorrect telemetry vessel')
             time = float(row['seconds'])
             altitude = float(row['altitude_mean'])
             require(math.isfinite(altitude), f'{case}: nonfinite altitude at {time}')
-            peak = max(peak, altitude)
+            if altitude > peak:
+                peak, peak_time = altitude, time
             if liftoff is None and row['ground'] == '0':
                 liftoff = time
+            if wallops and liftoff is not None:
+                met = time - liftoff
+                if escape_altitude is None and met >= escape:
+                    escape_altitude = altitude
+                if met <= 75.0:
+                    max_q = max(max_q, (float(row['dynamic_pressure']), met))
+                    max_speed = max(max_speed, (float(row['airspeed']), met))
             if liftoff is not None and contact is None and row['ground'] == '1':
                 contact = dict(seconds=time, airspeed_mps=float(row['airspeed']))
     require(liftoff is not None and 60 <= liftoff < 61, f'{case}: missing commanded liftoff')
@@ -100,6 +119,21 @@ def fly(mission, runtime, output, hashes):
             int(row['tick']) == mission.duration * 60, f'{case}: incomplete flight telemetry')
     result = dict(case=mission.case, save_sha256=record['saved.scn'], liftoff_s=liftoff,
                   peak_altitude_km=peak/1000, events=events)
+    if wallops:
+        # TM X-629 pp. 15-17, figures 7 and 9; SP-4001 (Dec 4, 1959) for escape altitude.
+        # Tolerances accommodate the original still-air scenario and phase-averaged burns.
+        apogee_met = peak_time - liftoff
+        require(escape_altitude is not None and abs(escape_altitude - 96000 * 0.3048) < 2000,
+                f'{case}: escape altitude {escape_altitude} m')
+        require(abs(max_q[0] - 2980 * 47.88026) < 15000 and abs(max_q[1] - 31) < 2,
+                f'{case}: peak ascent dynamic pressure {max_q}')
+        require(abs(max_speed[0] - 5725 * 0.3048) < 150 and abs(max_speed[1] - 60) < 2,
+                f'{case}: peak escape speed {max_speed}')
+        require(abs(peak - 279000 * 0.3048) < 3000 and abs(apogee_met - 170) < 10,
+                f'{case}: Wallops apogee {peak / 1000:.3f} km at T+{apogee_met:.2f} s')
+        result.update(cutoff_met_s=cutoff, escape_met_s=escape, escape_altitude_km=escape_altitude / 1000,
+                      jettison_met_s=jettison, peak_dynamic_pressure_pa=max_q[0], max_q_met_s=max_q[1],
+                      peak_escape_speed_mps=max_speed[0], peak_speed_met_s=max_speed[1], apogee_met_s=apogee_met)
     if scout:
         apsides = orbit(row)
         require(row['ground'] == '0' and contact is None and fields['FAIRING'] == '0'

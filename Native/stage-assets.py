@@ -39,6 +39,15 @@ if entry not in s:
     s=s.replace('BEGIN_SURFBASE','BEGIN_SURFBASE\n'+entry)
     earth.unlink();earth.write_text(s)
 
+# Select the as-flown sequence for the Wallops scenario. The Cape
+# hypothetical scenario uses the same ship name, capsule and ignition delay.
+wallops = runtime/'resources/Scenarios/Project Mercury/Program development/Little Joe 2.scn'
+data = wallops.read_bytes()
+selector = b'  CASTORFIRETIME 23.0\r\n'
+if data.count(selector) != 1:
+    raise ValueError(f'{wallops}: unexpected launch sequence')
+wallops.write_bytes(data.replace(selector, b'  WALLOPSFLIGHT 1\r\n' + selector))
+
 # These missions specify a recovery coordinate and describe a 32.55-degree
 # launch plane. Give the ascent pilot the inclination independently of recovery.
 historical = runtime/'resources/Scenarios/Project Mercury/Historical launch scenarios'
