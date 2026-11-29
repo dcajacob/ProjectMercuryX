@@ -94,6 +94,10 @@ def fly(mission, runtime, output, hashes):
     liftoff = contact = None
     peak = peak_time = 0.0
     escape_altitude = None
+    pad_mass = cutoff_mass = ignition_mass = pre_escape_speed = None
+    near_surface_sink = previous_sample = None
+    previous_boost_sample = previous_acceleration = None
+    largest_acceleration_step = None
     max_q = max_speed = (0.0, 0.0)
     with (case/'evidence/flight-state.csv').open() as stream:
         for row in csv.DictReader(stream):
@@ -103,14 +107,43 @@ def fly(mission, runtime, output, hashes):
             require(math.isfinite(altitude), f'{case}: nonfinite altitude at {time}')
             if altitude > peak:
                 peak, peak_time = altitude, time
+            if wallops and pad_mass is None:
+                pad_mass = float(row['mass'])
             if liftoff is None and row['ground'] == '0':
                 liftoff = time
             if wallops and liftoff is not None:
                 met = time - liftoff
                 if escape_altitude is None and met >= escape:
                     escape_altitude = altitude
+                if previous_sample is not None:
+                    previous_time, previous_altitude = previous_sample
+                    if near_surface_sink is None and previous_altitude > 50 >= altitude and time > previous_time:
+                        near_surface_sink = (previous_altitude - altitude) / (time - previous_time)
+                previous_sample = time, altitude
+                # Sample the intact stack and the escape article separately. The
+                # staging mass drop identifies the physical separation tick.
+                mass = float(row['mass'])
+                # No staging occurs around T+50. A change of more than 1 g
+                # in one 60 Hz frame detects the former instantaneous step.
+                if 48 <= met <= 52:
+                    speed = float(row['airspeed'])
+                    if previous_boost_sample is not None:
+                        last_time, last_speed = previous_boost_sample
+                        acceleration = (speed - last_speed) / (time - last_time)
+                        if previous_acceleration is not None:
+                            step = abs(acceleration - previous_acceleration)
+                            largest_acceleration_step = max(largest_acceleration_step or 0.0, step)
+                        previous_acceleration = acceleration
+                    previous_boost_sample = time, speed
+                if cutoff <= met < escape + 0.2:
+                    if mass > 3000:
+                        cutoff_mass = mass
+                        pre_escape_speed = float(row['airspeed'])
+                    elif ignition_mass is None:
+                        ignition_mass = mass
                 if met <= 75.0:
                     max_q = max(max_q, (float(row['dynamic_pressure']), met))
+                if ignition_mass is not None and met <= escape + 2.0:
                     max_speed = max(max_speed, (float(row['airspeed']), met))
             if liftoff is not None and contact is None and row['ground'] == '1':
                 contact = dict(seconds=time, airspeed_mps=float(row['airspeed']))
@@ -127,10 +160,22 @@ def fly(mission, runtime, output, hashes):
                 f'{case}: escape altitude {escape_altitude} m')
         require(abs(max_q[0] - 2980 * 47.88026) < 15000 and abs(max_q[1] - 31) < 2,
                 f'{case}: peak ascent dynamic pressure {max_q}')
-        require(abs(max_speed[0] - 5725 * 0.3048) < 150 and abs(max_speed[1] - 60) < 2,
-                f'{case}: peak escape speed {max_speed}')
-        require(abs(peak - 279000 * 0.3048) < 3000 and abs(apogee_met - 170) < 10,
-                f'{case}: Wallops apogee {peak / 1000:.3f} km at T+{apogee_met:.2f} s')
+        # X-561 table II (flight 3) and X-629 p. 4. At the first separated
+        # sample the escape motor may already have consumed one tick of fuel.
+        require(abs(pad_mass - 43554 * 0.45359237) < 20 and cutoff_mass is not None and
+                abs(cutoff_mass - 12540 * 0.45359237) < 15 and ignition_mass is not None and
+                abs(ignition_mass - (2386 + 1015 + 18) * 0.45359237) < 5,
+                f'{case}: incorrect pad, cutoff or escape mass: {pad_mass}, {cutoff_mass}, {ignition_mass}')
+        require(largest_acceleration_step is not None and largest_acceleration_step < 9.80665,
+                f'{case}: discontinuous booster acceleration near T+50: {largest_acceleration_step} m/s²')
+        result['largest_acceleration_step_48_52s_mps2'] = largest_acceleration_step
+        reference_speed = 5725 * 0.3048
+        speed_error = max_speed[0] - reference_speed
+        require(abs(max_speed[1] - 60) < 2,
+                f'{case}: peak escape speed {max_speed}; NASA {reference_speed:.1f} m/s')
+        result.update(pad_mass_kg=pad_mass, cutoff_mass_kg=cutoff_mass, ignition_mass_kg=ignition_mass,
+                      pre_escape_speed_mps=pre_escape_speed, escape_gain_mps=max_speed[0] - pre_escape_speed,
+                      peak_escape_speed_error_mps=speed_error)
         result.update(cutoff_met_s=cutoff, escape_met_s=escape, escape_altitude_km=escape_altitude / 1000,
                       jettison_met_s=jettison, peak_dynamic_pressure_pa=max_q[0], max_q_met_s=max_q[1],
                       peak_escape_speed_mps=max_speed[0], peak_speed_met_s=max_speed[1], apogee_met_s=apogee_met)
@@ -146,7 +191,31 @@ def fly(mission, runtime, output, hashes):
                 and contact and contact['airspeed_mps'] < 12 and row['ground'] == '1',
                 f'{case}: capsule did not complete a parachute recovery')
         result.update(touchdown=contact)
+        if wallops:
+            require(near_surface_sink is not None, f'{case}: missing main-chute descent through 50 m')
+            result.update(splashdown_met_s=contact['seconds'] - liftoff, near_surface_sink_mps=near_surface_sink)
     return result
+
+
+def compare_wallops(flight):
+    # X-561 fig. 21 (read from the radar curve), X-629 pp. 13-18.
+    # The speed comparisons allow 1% for chart reading and model differences.
+    references = {
+        'pre_escape_speed_mps': (5190 * 0.3048, 0.01 * 5190 * 0.3048),
+        'peak_escape_speed_mps': (5725 * 0.3048, 0.01 * 5725 * 0.3048),
+        'peak_altitude_km': (279000 * 0.3048 / 1000, 3),
+        'apogee_met_s': (170, 10),
+        'near_surface_sink_mps': (35 * 0.3048, 0.5),
+        'splashdown_met_s': (676, 10),
+    }
+    comparisons = {}
+    for name, (reference, tolerance) in references.items():
+        measured = flight[name]
+        passed = abs(measured - reference) <= tolerance
+        comparisons[name] = dict(measured=measured, reference=reference, tolerance=tolerance, passed=passed)
+        print(f'Wallops {name}: {measured:.3f}, NASA {reference:.3f} ± {tolerance:.3f}: '
+              f'{"PASS" if passed else "FAIL"}', flush=True)
+    return comparisons
 
 
 def scout_orbit(runtime, output, hashes):
@@ -223,7 +292,10 @@ if __name__ == '__main__':
     with ThreadPoolExecutor(max_workers=2) as pool:
         flights = list(pool.map(lambda mission: fly(mission, runtime, output, hashes), MISSIONS))
     coast = scout_orbit(runtime, output, hashes)
+    wallops = compare_wallops(next(f for f in flights if f['case'] == 'little-joe-2'))
     (output/'results.json').write_text(json.dumps(dict(runtime_sha256=hashes, flights=flights,
-                                                      linked_orbit=coast), indent=2) + '\n')
+                                                      linked_orbit=coast, wallops_comparison=wallops), indent=2) + '\n')
     launcher_checks(runtime, output, flights)
+    misses = [name for name, check in wallops.items() if not check['passed']]
+    require(not misses, f'Wallops flight missed NASA references: {", ".join(misses)}')
     print('PASS four original launches, one linked orbit and eight normal-launcher checks')

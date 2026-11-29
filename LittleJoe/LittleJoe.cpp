@@ -20,6 +20,7 @@
 #include "MercuryOrbiter.h"
 #include "LittleJoe.h"
 #include "../FunctionsForOrbiter2016.h"
+#define MERCURY_LITTLE_JOE
 #include "../MercuryCapsule.h"
 
 
@@ -154,10 +155,13 @@ void ProjectMercury::clbkPostCreation()
 	{
 		// Keep the existing atmospheric scaling. Table I lists the full firing
 		// impulse separately from the impulse during the main (web) burn.
-		const double castorSL = WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_FUEL_MASS;
+		const double castorSL = WALLOPS_CASTOR_IMPULSE / WALLOPS_CASTOR_FUEL;
 		const double recruitSL = WALLOPS_RECRUIT_IMPULSE / SINGLERECRUIT_FUEL_MASS;
 		for (int i = 0; i < 4; ++i)
 		{
+			const double fill = GetPropellantMass(castor_propellant[i]) / GetPropellantMaxMass(castor_propellant[i]);
+			SetPropellantMaxMass(castor_propellant[i], WALLOPS_CASTOR_FUEL);
+			SetPropellantMass(castor_propellant[i], fill * WALLOPS_CASTOR_FUEL);
 			SetThrusterIsp(th_castor[i], castorSL * SINGLECASTOR_THRUST_VAC / SINGLECASTOR_THRUST_SL, castorSL);
 			SetThrusterIsp(th_recruit[i], recruitSL * SINGLERECRUIT_THRUST_VAC / SINGLERECRUIT_THRUST_SL, recruitSL);
 		}
@@ -395,6 +399,7 @@ void ProjectMercury::clbkPostCreation()
 		boosterSeparated = true;
 		towerJettisoned = true;
 	}
+	if (wallopsFlight) SetEmptyMass(EmptyMass());
 }
 
 void ProjectMercury::clbkPreStep(double simt, double simdt, double mjd)
@@ -477,10 +482,17 @@ void ProjectMercury::clbkPreStep(double simt, double simdt, double mjd)
 				// TM X-629, p. 13: the Recruits fired for about 2 s. At the
 				// tabulated mean thrust the first Castor pair runs for ~30 s.
 				recruits = WALLOPS_RECRUIT_IMPULSE / (SINGLERECRUIT_THRUST_SL * 2.0);
-				// The second pair fired from T+23 to T+58. Represent its
-				// final eight seconds by the mean of the remaining impulse.
-				if (simt - launchTime - castorFireTime >= 27.0)
-					secondPair = (WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_THRUST_SL - 27.0) / 8.0;
+				// The two intervals give mean levels. Blend symmetrically across
+				// the web/tail boundary so the transition preserves total impulse.
+				// TM X-561 fig. 4 shows the main decline over about 3.5 seconds.
+				const double webEnd = 27.0, tailDuration = 8.0, transition = 3.5;
+				const double tailLevel = (WALLOPS_CASTOR_IMPULSE / SINGLECASTOR_THRUST_SL - webEnd) / tailDuration;
+				const double age = simt - launchTime - castorFireTime;
+				const double blend = (age - webEnd) / transition + 0.5;
+				if (blend >= 1.0)
+					secondPair = tailLevel;
+				else if (blend > 0.0)
+					secondPair += blend * (tailLevel - 1.0);
 			}
 			SetThrusterLevel(th_recruit[0], recruits);
 			SetThrusterLevel(th_recruit[1], recruits);
@@ -1725,6 +1737,14 @@ double ProjectMercury::EmptyMass(void)
 	else // LAUNCH
 		mass = MERCURY_MASS + LITTLEJOE_TOT_DRY_MASS + ABORT_MASS;
 
+	if (wallopsFlight)
+	{
+		// The reported boilerplate weight already includes its onboard load.
+		// Orbiter accounts for the two capsule tanks separately from dry mass.
+		mass += WALLOPS_CAPSULE_MASS - CAPSULE_MASS - MERCURY_FUEL_MASS_AUTO - MERCURY_FUEL_MASS_MAN;
+		if (VesselStatus == LAUNCH || VesselStatus == ABORT || VesselStatus == ABORTNORETRO)
+			mass += WALLOPS_CLAMP_MASS;
+	}
 	return mass;
 }
 
